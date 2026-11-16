@@ -1,6 +1,6 @@
 ---
 title: "R4MS Workshop 2 - Final Exercise"
-author: "Ben Cresswell"
+author: "Ritu Krishna Raju"
 date: "`r format(Sys.time(), '%d %B, %Y')`"
 
 # Output Config
@@ -41,9 +41,24 @@ execute:
 
 # Introduction
 
-Here we are going to wrangle in messy data on the Ross River estuary fish surveys and produce final clean tables and figure. We have 4 separate files that were provided to us by a former PhD student. 
-We know we have data for 4 sites, 4 species, and 30 days of sampling. We also have metadata on the sites and sensor data on the environmental conditions at each site.
+Estuaries are dynamic ecosystems chaacterised by changing environmental conditions, including salinity, temperature and turbidity. This can influence the abundance of fish species, as different species can have different tolerances and preferences.
 
+This analysis investigates the relationship between water quality parameters and the abundance of predatory fish species in the Ross River estuary system, Townsville, North Queensland, Australia. 
+
+Four datasets were provided by a former PhD student: fish catch records, water quality data from a sonde, metadata about the sampling sites, and a taxonomic dictionary for species identification. 
+
+The datasets require cleaning and wrangling to ensure consistency in variable names, formats, and values before they can be combined for analysis.
+
+The aim of this exercise is to develop a data wrangling workflow in R to clean the datasets, integrate ecological and environmental information, calculate summary statistics, and visualize patterns in fish abundance across different salinity zones of the estuary.
+The study includes four sampling sites, four fish species and 30 sampling days. 
+
+# Data preparation and quality control
+
+The original fish catch dataset contained 427 observations across four sites and four fish species. Site and species names were standardised to ensure consistency between datasets and allow accurate joining of the catch records, site metadata and species dictionary.
+
+Environmental sensor data were also cleaned before analysis. Invalid turbidity measurements recorded as -999 and negative salinity measurements were treated as missing values. The 15-minute sensor observations were aggregated into daily averages to match the temporal resolution of the fish survey data.
+
+The expected dataset consisted of 480 site-date-species combinations (4 sites × 30 days × 4 species). Missing catch records representing zero catches were incorporated into the dataset, allowing true zero catches to be distinguished from missing environmental measurements.
 
 ```{r}
 #| label: housekeeping
@@ -53,52 +68,51 @@ rm(list = ls())
 
 ```
 
-
+### Loading the packages needed for this analysis
 
 ```{r}
 #| label: packages
-library(tidyverse) # Inc dplyr, ggplot2, lubridate etc
-library(readxl) # For reading in excel files
+library(tidyverse) # data manipulation and visualisation
+library(readxl) # reads excel files and multiple worksheets 
+library(lubridate)# handles dates and times
 ```
 
-# Load files
+### Loading the fish catch data
 
-# Main dataset
+```{r load-catch}
+# Identify all sheets in the Excel file
+catch_sheets <- excel_sheets(
+  "~/MB5370_Module_1_Coding/R4MarineScience/data/workshop2/estuary_catch_log.xlsx"
+)
+# Sheet names are: Lower_ross, Mid_Ross, ROSS MOUTH, Upper Ross -> stored in catch_sheets 
 
-The catch data is split across 4 tabs in one excel file Load individually
-
-```{r load-catch-1}
-catch1 <- read_excel(here::here("data/workshop2/estuary_catch_log.xlsx"), sheet = "Lower_ross")
-catch2 <- read_excel("../data/workshop2/estuary_catch_log.xlsx", sheet = 2)
-catch3 <- read_excel("../data/workshop2/estuary_catch_log.xlsx", sheet = 3)
-catch4 <- read_excel("../data/workshop2/estuary_catch_log.xlsx", sheet = 4)
+# Reach each sheet and combine into one data frame
+catch_data <- map_dfr( #map_dfr reads each sheet and combines into one data frame
+  catch_sheets,
+  \(sheet) read_excel( #\(sheet) will execute read_excel for each sheet 
+    "~/MB5370_Module_1_Coding/R4MarineScience/data/workshop2/estuary_catch_log.xlsx",
+    sheet = sheet 
+  )
+) #all sheets saved in catch_data dataframe
 ```
 
-# Inspect individual tabs
-Here we are looking for anomalies between workbooks and any variable naming issues
-```{r inspect-catch-tabs}
-catch1
-catch2
-catch3
-catch4
-```
-We definitely have var naming issues, but they look to be the same. Will check again once we have combined together
-# Bind rows together
-```{r bind-catch}
-catch_data <- bind_rows(catch1, catch2, catch3, catch4)
-# Clean up the environment
-rm(catch1, catch2, catch3, catch4) # Clean up the environment
-```
+### Inspecting the combined catch dataset
 
-# Preliminary checks
 ```{r inspect-catch}
+# View the combined dataset
 catch_data
+
+#Display the first few rows of the dataset
 head(catch_data)
+
+#Examine the structure and variable types
 glimpse(catch_data)
-str(catch_data)
+
+#Check the number of observations
+nrow(catch_data)
 ```
 
-Can't tell from these outputs how many levels of site and species we have. Two options: let's check those explicitly by using distinct() or can convert to factors Let's look at the distinct values first, as we might need to clean before converting to factor vars.
+Can't tell from these outputs how many levels of site and species we have. We can check those explicitly by using distinct().
 
 ```{r distinct-catch}
 catch_data |> 
@@ -107,85 +121,108 @@ catch_data |>
 catch_data |> 
   distinct(species)
 ```
-OK, so we have four species in there as well as four sites which look to be located at different points on the Ross River. Sites look like they correspond to select zones on the river estuary but we'll need to check this against the metadata, once loaded. We also have some issues with the site names and species names which will need to be cleaned before we can join with the metadata and taxonomic dictionary.3
+We have four species in there as well as four sites which look to be located at different points on the Ross River. Sites look like they correspond to select zones on the river estuary.
 
-
-### Next steps for catch data:
-
-- Fix site names and place in reasonable order. 
-- Can decide this now or we can load the metadata and ensure consistency
-- Fix species names - to do this we'll need to make consistent and then use the taxonomic dictionary to translate to scientific names.
-
-First we'll need to load the metadata and see what that has in store for us!
-
-
-# Load metadata
+### Loading spatial metadata
+The catch log only tells us which site fish were caught at. The metadata provides the geographical information and estuary zone associated with each site.
 ```{r load-metadata}
-metadata <- read_csv("../data/workshop2/estuary_metadata.csv")
-```
+#Import spatial metadata
+metadata <- read_csv(
+  "~/MB5370_Module_1_Coding/R4MarineScience/data/workshop2/estuary_metadata.csv"
+  )
 
+#Inspect the metadata
+head(metadata) 
+#Contains 4 variables: site_name, zone, lat, lon
+glimpse(metadata)
 
 # Checks
-```{r inspect-metadata}
 head(metadata)
 glimpse(metadata)
 ```
+### Loading the sonde data
+```{r load-sonde}
+#Import raw water quality sensor data
+source("~/MB5370_Module_1_Coding/R4MarineScience/code/diw_sensor.R")
 
-Site names are all over the place in the metadata too - will need to standardise in both of these tbls before we can combine them
+#Inspect the sensor data
+head(sensor_raw)
+#five variables: site, timestamp, temperature, salinity, turbidity
+glimpse(sensor_raw)
+summary(sensor_raw)
+```
 
-### Fix site names in data and metadata and convert character to factor variables
+#### Notes on sensor data
+- We had 15-minute sonde data for the same 4 sites and 30 days of sampling.
+- There are three different environmental vars measured: temperature, salinity, and turbidity.
+### Fix site names in data and metadata
 ```{r fix-site-names}
+#Standardise site names in the fish catch dataset
 catch_data <- catch_data |>
   mutate(
-    site = str_to_lower(str_trim(site)),
-    site = str_replace_all(site, " ", "_")) |> 
-  # Convert all chr to fct
-  mutate(across(where(is.character), as_factor)
-  )
-
+    site = str_to_lower(str_trim(site)), #all text to lower case
+    site = str_replace_all(site, "[^a-z0-9]+", "_") #replace unwanted characters with underscores
+    )
+  
+#Standardise site names in the spatial metadata
 metadata <- metadata |>
   mutate(
     site_name = str_to_lower(str_trim(site_name)),
-    site_name = str_replace_all(site_name, " ", "_")) |> 
-  # Convert all chr to fct
-  mutate(across(where(is.character), as_factor)
+    site_name = str_replace_all(site_name, "[^a-z0-9]+", "_")
+    ) 
+
+#Standardise site names in the sonde dataset
+sensor_raw <- sensor_raw |>
+  mutate(
+    site = str_to_lower(str_trim(site)),
+    site = str_replace_all(site, "[^a-z0-9]+", "_")
   )
 ```
-
-
-# Recheck
-```{r recheck-site-names}
-catch_data |> 
-  str()
-# catch_data |> 
-#   distinct(site)
-str(metadata)
-
-```
-OK site names fixed in both now (but note the vars themselves still have different names - site vs site_name). We can fix this when we join the datasets together.
-Next we need to do something about the species names. Can use the taxonomic dictionary to get scientific names for the species. 
+Site names fixed in both now (but note the vars themselves still have different names - site vs site_name). 
 
 ###  Load Taxonomic Dictionary
+The fish catch dataset uses common names, but scientific reporting requires taxonomic names. 
 ```{r load-species-dict}
-species_dict <- read_csv("../data/workshop2/species_dictionary.csv")
-# Check
+#Import taxonomic dictionary
+species_dict <-read_csv(
+  "~/MB5370_Module_1_Coding/R4MarineScience/data/workshop2/species_dictionary.csv"
+  )
+# Inspect the taxonomic dictionary
 head(species_dict)
+#two columns: common_name and scientific_name
+glimpse(species_dict)
 ```
-We'll need to check the common names in the catch log match those in the taxonomic dictionary before we do the join.
+Need to check if the common names in the catch log match those in the taxonomic dictionary before we do the join.
 
 ```{r check-species-names}
+#Check unique species in the catch dataset
 catch_data |> 
   distinct(species)
-# Can see these are different to the dictionary
+#Check common names in the taxonomic dictionary
 species_dict |>
   distinct(common_name)
+#Identify any species missing from the dictionary
+anti_join( #anti_join identifies records in one dataset that do not not have a matching record in another dataset 
+  catch_data |> distinct(species), 
+  species_dict,
+  by = c("species" = "common_name")
+)
 ```
 ###  Standardise species (common name) variable in the catch log to match dictionary
+The catch log contains commond "common_name". For successful join, the values in both colums must match exactly.
 ```{r fix-species-names}
+#Standardise species names in the catch dataset
 catch_data <- catch_data |>
   mutate(
     species = str_to_lower(str_trim(species)),
-    species = str_replace_all(species, " ", "_")
+    species = str_replace_all(species, "[^a-z0-9]+", "_")
+  )
+
+#Standardise common names in the taxonomic dictionary
+species_dict <- species_dict |>
+  mutate(
+    common_name = str_to_lower(str_trim(common_name)),
+    common_name = str_replace_all(common_name, "[^a-z0-9]+","_")
   )
 ```
 
@@ -193,47 +230,116 @@ But species name here is still actually the common name
 
 ### Create new variable ("scientific_name") in catch log by joining with taxonomic dictionary 
 ```{r join-species-dict}
+#Rename the common species names for joining
 catch_data <- catch_data |>
   mutate(common_name = species) |>
-  left_join(species_dict, by = join_by(common_name))
-```
+  left_join(species_dict, by = join_by(common_name)) #left_join combines two datasets using a shared column
 
-OK so let's check our catch log again. SHould have species and site names fixed
-```{r}
+#Inspect 
+head(catch_data)
 glimpse(catch_data)
 ```
-Yep we are good.
 
-We know we need to add the metadata in, but we also have this dataset with sonde/sensor information in it
-
-# Load the sonde data
-(Code for this is written in separate script which we can source from here)
-```{r load-sonde}
-
-source(here::here("code/diw_sensor.R"))
+### Check the taxonomic join
+To confirm that every fish species was successfully matched to the taxonomic dictionary.
+```{r check-taxonomy}
+#Check all scientific names
+catch_data |> 
+  distinct(common_name, scientific_name)
+#Check for missing scientific names
+sum(is.na(catch_data$scientific_name))
 ```
 
-#### Notes on sensor data
-- We had 15-minute sonde data for the same 4 sites and 30 days of sampling. The script sourced above turned into daily data and removed outliers
-- There are three different environmental vars measured: temperature, salinity, and turbidity.
-- Could investigate effects of all three on fish spp abundance or pick one? Need to think about prior research and hypotheses etc.
+### Clean and process sensor data
+The sonde dataset contains high-frequency water quality measurements recorded at 15 min intervals. Before summarising the data, the timestamps need to be converted into dat-time objects and invalid sensor readings need to be identified and removed. 
 
+```{r clean-sonde}
+sensor_data <- sensor_raw |>
+  mutate(
+    # standardise site names
+    site = str_to_lower(str_trim(site)),
+    site = str_replace_all(site, "[^a-z0-9]+", "_"),
+    #convert timestamp to date-time format
+    datetime = dmy_hm(timestamp),
+    # Convert the -999.0 hardware error to a true NA
+    turbidity = na_if(turbidity, -999), #-999 represents sensor failure
+    # Convert negative salinity values to na
+    salinity = if_else(
+      salinity < 0, 
+      NA_real_, 
+      salinity
+    )
+  )
 
-### OK, now we can join catch data with metadata and sensor data
+#Inspect cleaned sensor data
+
+#Check for remaining turbidity errors
+sum(sensor_data$turbidity == -999, na.rm = TRUE)
+#0
+
+#Check for negative salinity values
+sum(sensor_data$salinity < 0, na.rm = TRUE)
+#0
+
+#Check for missing date-time values
+sum(is.na(sensor_data$datetime))
+#0
+
+summary(sensor_data)
+```
+#### Daily water quality summaries
+The  sonde recorded water quality measurements at 15-minute intervals. To match the temporal resolution of the fish catch dataset, the measurements need to be aggregated into daily means for each site.
+
+```{r daily-sensor-summary}
+sensor_daily <- sensor_data |>
+  #extract the calender date from each timestamp
+  mutate(date = as_date(floor_date(datetime, "day"))) |> #floor_date rounds the date-time down to the beginning of the specified time period; as_date extracts just the date
+  #group measuremets by site and date
+  group_by(site, date) |> 
+  #calculate daily mean water quality measurements
+  summarise(
+    mean_temp = if (all(is.na(temperature))) NA_real_
+                else mean(temperature, na.rm = TRUE), #na.rm = TRUE ignores NA values when calculating the mean
+    
+    mean_salinity = if (all(is.na(salinity))) NA_real_
+                    else mean(salinity, na.rm = TRUE),
+    
+    mean_turbidity = if (all(is.na(turbidity))) NA_real_
+                     else mean(turbidity, na.rm = TRUE),
+    
+    .groups = "drop" #removes grouping structure so snsor_daily is an ordinary ungrouped tibble
+  )
+
+#Inspect the daily sensor data
+head(sensor_daily)
+glimpse(sensor_daily)
+nrow(sensor_daily) #120 observations (4 sites x 30 days)
+```
+
+Fixing the issue that the site column has two different names in the two datsets. 
+-catch_data: "site"
+-metadata: "site_name"
+
+```{r prepare metadata}
+#Rename site-name to site
+metadata <- metadata |>
+  rename(site = site_name)
+```
+
+### Joining catch data with metadata and sensor data
 ```{r join-all}
 catch_data_final <- catch_data |>
-  left_join(metadata, by = join_by(site == site_name)) |>
+  left_join(metadata, by = join_by(site)) |>
   left_join(sensor_daily, by = join_by(site, date))
 ```
+First join: attaches the geographical coordinates and estuary zone to each fish catch observation.
+Second join: attaches the corresponding daily water quality measurements. Making sure both site and date match because the same site has multiple daily measurements.
 
-
-# Check
+#### Check
 ```{r check-final-join}
 glimpse(catch_data_final)
 ```
-OK starting to look good now!
-
-But we only have 427 rows of data - doesn't seem right.. How many should we have?
+We only have 427 rows of data. How many should we have?
 
 4 x spp
 4 x sites
@@ -241,144 +347,248 @@ But we only have 427 rows of data - doesn't seem right.. How many should we have
 
 4*4*30
 
-480!!
+480
 
 There are some days where there were zero counts of certain species at different sites. We'll need to wrangle these into a complete dataset with 480 rows, where the zero counts are explicitly represented as 0 rather than NA. This is important for our subsequent analyses and visualisations, as we want to be able to distinguish between true absences (0) and missing data (NA).
 
-# Wrangle final dataset
+## Wrangle final dataset
 
 ```{r wrangle-final-zeros}
-catch_data_final <- 
-catch_data_final |> 
+# Start with the cleaned fish catch dataset
+catch_data_final <- catch_data |>
+
+  # Ensure identifiers are character variables
+  mutate(
+    site = as.character(site),
+    scientific_name = as.character(scientific_name)
+  ) |>
+
+  # Create all possible site-date-species combinations
   complete(
-    nesting(site, date, 
-           # lat, lon, 
-            zone, mean_temp, mean_salinity, mean_turbidity),
+    site,
+    date,
     scientific_name
   ) |>
+
+  # Replace missing fish counts with zero
   mutate(
-    # Convert the resulting NA counts to 0
     count = coalesce(count, 0)
-  )
+  ) |>
+
+  # Join spatial metadata
+  left_join(metadata, by = "site") |>
+
+  # Join daily water quality data
+  left_join(sensor_daily, by = c("site", "date"))
+
+nrow(catch_data_final) # now 480 rows (4 sites x 4 species x 30 days)
+
+n_distinct(catch_data$site) #4
+n_distinct(catch_data$date) #30
+n_distinct(catch_data$scientific_name) #4
 ```
 
+# Statistical analysis
 
-
-# ======== MAIN DATA WRANGLE DONE!! ========
-
-## Now we can start thinking about hypotheses and what might be going on in the ecology of these species in this ecosystem
-
-### First we probably want to first check that there is an actual difference in env vars among zones
-
-#### Salinity
-```{r}
-# Let's make a table
-sal_sum <- 
-  catch_data_final |>
-  group_by(zone) |>
+## Environmental data analysis
+### Salinity differences across estuary zones
+Understanding how salinity changes geographically across the estuary. 
+```{r salinity-summary}
+sal_sum <- catch_data_final |>
+  group_by(zone)|>
   summarise(
-   # sem_salinity = sd(mean_salinity) / sqrt(n()),
+    n_salinity = sum(!is.na(mean_salinity)),
+    avg_salinity = mean(mean_salinity, na.rm = TRUE),
     sd_salinity = sd(mean_salinity, na.rm = TRUE),
+    se_salinity = sd_salinity / sqrt(n_salinity),
     median_salinity = median(mean_salinity, na.rm = TRUE),
     .groups = "drop"
   )
 
-# And from this a plot
-sal_sum |> 
-  ggplot(aes(x = zone, y = median_salinity)) +
-  geom_point() +
-  geom_errorbar(aes(ymin = median_salinity - sd_salinity, ymax = median_salinity + sd_salinity), width = 0.2) +
+sal_sum
+
+#Plotting salinity
+ggplot(sal_sum, aes(x = zone, y = avg_salinity)) +
+  geom_point(size = 3) +
+  geom_errorbar(
+    aes(
+      ymin = avg_salinity - sd_salinity,
+      ymax = avg_salinity + sd_salinity
+    ),
+    width = 0.2
+  ) +
   theme_minimal() +
-  labs(#title = "Median Salinity by Zone with Standard Deviation Error Bars",
-       x = "Zone",
-       y = "Median Salinity (ppt)")
+  labs(
+    x = "Estuary zone",
+    y = "Mean salinity (ppt)",
+    title = "Salinity across Ross River Estuary Zones with Standard Deviation Error Bars"
+  )
 ```
-
-
-Definitely differences in salinity, as we'd expect!! And we know there has been work on some of these species about responses to salinity gradients.
-
-Let's check the other two env vars too, just to be sure.
+Salinity varied across the Ross River estuary zones, with the highest values recorded in the marine zone and the lowest values upstream. This pattern reflects the transition from marine-influenced waters towards freshwater inputs upstream. The strong salinity gradient provides an important environmental context for investigating differences in fish abundance and distribution across the estuary.
 
 ### Turbidity
+Understanding how turbidity changes geographically across the estuary.  
 ```{r}
 turb_sum <- 
   catch_data_final |>
   group_by(zone) |>
   summarise(
+    n_turbidity = sum(!is.na(mean_turbidity)),
+    avg_turbidity = mean(mean_turbidity, na.rm = TRUE),
     sd_turbidity = sd(mean_turbidity, na.rm = TRUE),
     median_turbidity = median(mean_turbidity, na.rm = TRUE),
     .groups = "drop"
   )
 
+turb_sum
+
 turb_sum |>
   ggplot(aes(x = zone, y = median_turbidity)) +
-  geom_point() +
+  geom_point(size=3) +
   geom_errorbar(aes(ymin = median_turbidity - sd_turbidity, ymax = median_turbidity + sd_turbidity), width = 0.2) +
   theme_minimal() +
-  labs(#title = "Median Turbidity by Zone with Standard Deviation Error Bars",
+  labs(
+    title = "Median Turbidity by Zone with Standard Deviation Error Bars",
        x = "Zone",
        y = "Median Turbidity (NTU)")
 ```
-
+Median turbidity was relatively similar across the four estuary zones, with values ranging from approximately 25 to 26 NTU. The middle zone showed the highest median turbidity, while the upstream and downstream zones had slightly lower values. However, the standard deviation error bars indicate considerable variability within each zone. Overall, the relatively small differences in median turbidity suggest that turbidity did not display the same pronounced spatial gradient as salinity during the sampling period.
 
 ### And temperature
+Understanding the changes in temperature across different zones in the Ross River estuary
 ```{r}
 temp_sum <- 
   catch_data_final |>
   group_by(zone) |>
   summarise(
+    n_temperature = sum(!is.na(mean_temp)),
+    avg_temperature = mean(mean_temp, na.rm = TRUE),
     sd_temperature = sd(mean_temp, na.rm = TRUE),
     median_temperature = median(mean_temp, na.rm = TRUE),
     .groups = "drop"
   )
 
+temp_sum
+
 temp_sum |>
   ggplot(aes(x = zone, y = median_temperature)) +
-  geom_point() +
+  geom_point(size=3) +
   geom_errorbar(aes(ymin = median_temperature - sd_temperature, ymax = median_temperature + sd_temperature), width = 0.2) +
   theme_minimal() +
-  labs(#title = "Median Temperature by Zone with Standard Deviation Error Bars",
+  labs(
+    title = "Median Temperature by Zone with Standard Deviation Error Bars",
        x = "Zone",
-       y = "Median Temperature (°C)")
+       y = "Median Temperature (°C)"
+    )
 
 ```
+Temperature was relatively consistent across the four estuary zones, with median values close to 24°C. Although minor differences were observed, the overall temperature range was small compared with the variation represented by the standard deviation error bars. This suggests that temperature was relatively similar across the sampling locations during the study period. Consequently, the pronounced spatial salinity gradient provides a more visually distinct environmental contrast for investigating fish abundance patterns in this dataset.
 
+**How does the abundance of different predatory fish species change along the salinity gradient of the Ross River estuary?**
 
-OK so we'll continue with salinity as our main env var of interest, but we know that there are also differences in turbidity and temperature across the zones, which could also be influencing fish abundance patterns. We can discuss this in the interpretation of our results and consider potential confounding effects of these other environmental variables in our discussion.
+```{r species-labeller}
+species_labels <- setNames(
+  lapply(
+    species_dict$scientific_name,
+    function(x){
+      bquote(italic(.(x))) #bquote allows for the combination of text and expressions, italic() formats the text in italics, .() evaluates the variable x within the expression)
+    }
+ ),
+ species_dict$scientific_name
+)
+```
+Creating the salinity plot
 
+```{r salinity-fish-plot}
+
+ggplot(
+  catch_data_final,
+  aes(x = mean_salinity, y = count)
+) +
+  #display ind fish abundance obs
+  geom_point(
+    alpha = 0.4,
+    size = 1.8
+) +
+  #add a smooth trend line
+  geom_smooth(
+    method = "loess",
+    se = TRUE,
+    color = "steelblue",
+    linewidth = 0.8
+) +
+  #facet by species
+  facet_wrap(
+    ~ scientific_name,
+   scales = "free_y",
+   labeller = labeller(
+     scientific_name = as_labeller(species_labels)
+   )
+)+
+  #apply formatting for publication: prompt
+  theme_minimal(base_size = 12) +
+  
+  theme(
+    strip.text = element_text(
+      size = 11
+    ),
+    panel.grid.minor = element_blank(),
+    axis.title = element_text(face = "bold")
+)+
+  
+  labs(
+    x = "Daily mean salinity (ppt)",
+    y = "Fish abundnace (individuals per day)"
+  )
+```
 
 #### Remake salinity plot nicely for publication
 ```{r}
 #| fig-cap: "Salinity Gradient across zones. Ross River Estuary System, Townsville, NQ, Australia May 2026."
 
-sal_sum |> 
-  ggplot(aes(x = zone, y = median_salinity)) +
+ggplot(sal_sum,
+  aes(x = zone, y = median_salinity)) +
   geom_point() +
-  geom_errorbar(aes(ymin = median_salinity - sd_salinity, ymax = median_salinity + sd_salinity), width = 0.2) +
+  geom_errorbar(aes(
+    ymin = median_salinity - sd_salinity, 
+    ymax = median_salinity + sd_salinity), 
+    width = 0.2 ) +
   theme_minimal() +
-  labs(#title = "Median Salinity by Zone with Standard Deviation Error Bars",
+  labs(
+    title = "Median Salinity by Zone with Standard Deviation Error Bars",
        x = "Zone",
        y = "Median Salinity (ppt)")
   
 ```
 
-# Now we can turn to patterns in fish abundance
+## Patterns in fish abundance
+Summary statistics to calculate differences in fish abundance and salinity across estuary zones is required.
 
+Mean, standard deviation (SD), and standard error (SE) need to be calculated for each fish species within each zone.
 
-# Calculate summary stats 
+### Calculate summary stats 
 ```{r}
-fish_stats <- catch_data_final |>
+
+fish_stats  <- catch_data_final |>
+  #group obs by estuary zone and species
   group_by(zone, scientific_name) |>
+  #calculate summary stats
   summarise(
-    mean_catch = mean(count),
-    sem_catch = sd(count) / sqrt(n()),
+    #fish abundance stats
+    n_catch = n(),
+    mean_catch = mean(count, na.rm = TRUE),
+    sd_catch = sd(count, na.rm = TRUE),
+    se_catch = sd_catch / sqrt(n_catch),
     .groups = "drop"
   )
+  
+fish_stats 
 ```
-
-# And plot
+### Plotting
 
 ```{r}
+#| fig-cap: Mean daily abundance of four predatory fish groups across the four zones of the Ross River estuary. Coloured diamonds represent mean daily catch, error bars indicate standard error (SE), and grey points represent individual daily catch observations. Fish groups are displayed in separate panels to highlight differences in their spatial abundance patterns.
+
 fish_stats |> 
   ggplot(aes(x = zone, y = mean_catch, fill = scientific_name)) +
   geom_line(group = 1) +
@@ -387,7 +597,7 @@ fish_stats |>
              position = position_jitter(width = 0.2), alpha = 0.2, size = 1, inherit.aes = FALSE) + 
   geom_point(position = "dodge", size = 4, pch = 23) +
   # SE pretty narrow, potentially not worth plotting but let's viewer see that included
-  geom_errorbar(aes(ymin = mean_catch - sem_catch, ymax = mean_catch + sem_catch), 
+  geom_errorbar(aes(ymin = mean_catch - se_catch, ymax = mean_catch + se_catch), 
                 position = position_dodge(0.9), width = 0.2) + 
   facet_wrap(~ scientific_name, scales = "fixed") +
   theme_minimal() +
@@ -397,7 +607,7 @@ fish_stats |>
     legend.position = "none" # legend unnecessary
   ) +
   labs(
-    #title = "Predatory Fish Abundance across Estuarine Salinity Gradients", # default ggplot title appears on top
+    title = "Predatory Fish Abundance across Estuarine Salinity Gradients", # default ggplot title appears on top
     #subtitle = "Ross River Estuary System, May 2026",
     x = "Spatial Zone",
     # scientific label for y axis of n day -1 use regex to get superscript
@@ -406,8 +616,25 @@ fish_stats |>
     y = "Abundance (per day)"
   )
 ```
+Fish abundance varied between species and across the four estuary zones.
 
+*Acanthopagrus* spp. showed relatively consistent mean abundance across the estuary, ranging from 2.00 individuals per day downstream to 2.57 individuals per day upstream. This suggests that its abundance was comparatively stable across the observed spatial gradient.
 
+*Lates calcarifer* displayed a more pronounced spatial pattern. Mean abundance increased from approximately 1.57–1.60 individuals per day in the marine and downstream zones to 2.20 in the middle zone and 4.80 upstream. This indicates a strong upstream concentration in the observed catches and suggests a potential association with lower-salinity conditions.
+
+*Lutjanus argentimaculatus* also showed relatively consistent abundance across the estuary, with mean catches ranging from 1.50 individuals per day in the marine zone to 2.00 downstream. Although abundance was slightly lower in the marine zone, there was no pronounced spatial trend.
+
+In contrast, *Platycephalus* spp. showed a distinct peak in the marine zone, where mean abundance reached approximately 5.67 individuals per day. This was substantially higher than the mean catches recorded in the downstream, middle and upstream zones, which ranged from approximately 1.97 to 2.30 individuals per day. This pattern suggests that this fish group may be more abundant in the marine-influenced section of the estuary.
+
+Overall, the results demonstrate that fish abundance patterns differed between species. While *Lates calcarifer* showed higher abundance upstream, *Platycephalus* spp. was most abundant in the marine zone. *Acanthopagrus* spp. and *Lutjanus argentimaculatus* displayed comparatively consistent abundance across the estuary.
+
+# Discussion
+
+The results suggest that fish abundance patterns along the Ross River estuary are species-specific and may be associated with the salinity gradient. *Lates calcarifer* showed its highest mean abundance in the upstream zone, where salinity was lowest, whereas *Platycephalus* spp. had its highest mean abundance in the marine zone, where salinity was greatest. These differing patterns suggest differences in the spatial distribution of these fish groups along the estuarine gradient. On the other hand, *Acanthopagrus* spp. and *Lutjanus argentimaculatus* displayed relatively little variation in mean abundance across zones. However, these observations do not establish a direct causal relationship between salinity and fish abundance. Other ecological factors, including habitat availability, food resources and environmental conditions, may also contribute to the observed patterns.
+
+#Limitations
+
+This analysis was based on four sampling sites and 30 days of fish survery observations, limiting the spatial and temporal scope of the findings. The sensor data was combined into daily averages which may cover-up short-term fluctuations. Salinity was focused on but other ecological factors like habitat availability, food, and species, specific behaviour need to be considered. 
 
 
 
