@@ -379,7 +379,11 @@ catch_data_final <- catch_data |>
   left_join(metadata, by = "site") |>
 
   # Join daily water quality data
-  left_join(sensor_daily, by = c("site", "date"))
+  left_join(sensor_daily, by = c("site", "date")) |>
+  
+  # Order zones from upstream to downstream
+  mutate(zone = factor(zone, levels = c("Upstream", "Middle", "Downstream", "Marine")))
+ 
 
 nrow(catch_data_final) # now 480 rows (4 sites x 4 species x 30 days)
 
@@ -580,6 +584,9 @@ fish_stats  <- catch_data_final |>
     mean_catch = mean(count, na.rm = TRUE),
     sd_catch = sd(count, na.rm = TRUE),
     se_catch = sd_catch / sqrt(n_catch),
+    avg_sal = mean(mean_salinity, na.rm = TRUE),
+    sd_sal  = sd(mean_salinity, na.rm = TRUE),
+    se_sal  = sd_sal / sqrt(sum(!is.na(mean_salinity))),
     .groups = "drop"
   )
   
