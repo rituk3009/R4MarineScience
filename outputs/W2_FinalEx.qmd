@@ -498,6 +498,7 @@ species_labels <- setNames(
 )
 ```
 Creating the salinity plot
+AI prompt used: "Help create a faceted plot of fish abundance (y-axis) against salinity (x-axis) for each species. Use a loess smooth trend line to show the relationship between salinity and abundance. Include individual observations as points, and facet the plot by species. Use the scientific names of the species in italics as facet labels. Format the plot for publication, using a clean theme, bold axis titles, and appropriate point sizes and transparency."
 
 ```{r salinity-fish-plot}
 
@@ -586,6 +587,12 @@ fish_stats
 ```
 ### Plotting
 
+AI prompt used to generate the visualisation:
+
+"Create a publication-quality scientific figure titled Predatory Fish Abundance across Estuarine Salinity Gradients. Use a 2 × 2 faceted layout to display the abundance of four predatory fish taxa (Acanthopagrus spp., Lates calcarifer, Lutjanus argentimaculatus, and Platycephalus spp.) across four spatial zones: Downstream, Marine, Middle, and Upstream.
+
+For each species, display individual observations as small, semi-transparent grey jittered points. Overlay the mean abundance for each spatial zone using large, coloured diamond markers with error bars, and connect the mean values with a black line to show changes across the estuarine gradient. Give each species a distinct marker colour. Use italicised species names as facet headings, a shared y-axis labelled 'Abundance (n day⁻¹)', and a shared x-axis labelled 'Spatial Zone'. Apply a clean, minimal scientific theme with a white background, light grey gridlines, readable axis labels, and consistent formatting. Ensure the figure is suitable for inclusion in a marine ecology scientific report."
+
 ```{r}
 #| fig-cap: Mean daily abundance of four predatory fish groups across the four zones of the Ross River estuary. Coloured diamonds represent mean daily catch, error bars indicate standard error (SE), and grey points represent individual daily catch observations. Fish groups are displayed in separate panels to highlight differences in their spatial abundance patterns.
 
@@ -632,7 +639,7 @@ Overall, the results demonstrate that fish abundance patterns differed between s
 
 The results suggest that fish abundance patterns along the Ross River estuary are species-specific and may be associated with the salinity gradient. *Lates calcarifer* showed its highest mean abundance in the upstream zone, where salinity was lowest, whereas *Platycephalus* spp. had its highest mean abundance in the marine zone, where salinity was greatest. These differing patterns suggest differences in the spatial distribution of these fish groups along the estuarine gradient. On the other hand, *Acanthopagrus* spp. and *Lutjanus argentimaculatus* displayed relatively little variation in mean abundance across zones. However, these observations do not establish a direct causal relationship between salinity and fish abundance. Other ecological factors, including habitat availability, food resources and environmental conditions, may also contribute to the observed patterns.
 
-#Limitations
+# Limitations
 
 This analysis was based on four sampling sites and 30 days of fish survery observations, limiting the spatial and temporal scope of the findings. The sensor data was combined into daily averages which may cover-up short-term fluctuations. Salinity was focused on but other ecological factors like habitat availability, food, and species, specific behaviour need to be considered. 
 
