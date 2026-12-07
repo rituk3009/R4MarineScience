@@ -7,6 +7,7 @@
 
 # Extensions to ignore - toggle on and off as required
 *.html
+!W2_FinalEx.html
 # *.png
 # *.jpg
 # *.jpeg
