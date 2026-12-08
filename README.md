@@ -1,17 +1,14 @@
 
 # R4MarineScience
 
-<!-- badges: start -->
-<!-- badges: end -->
+R code and reports from MB5370 Module 2 (R for marine science) at James Cook University.
 
-The goal of R4MarineScience is to understand how to use R for marine science 
-data analysis. The repository contains a series of R scripts and Quarto 
-documents that demonstrate various data manipulation, visualization, and 
-analysis techniques relevant to marine science research.
-## Structure
+**Final exercise report:** https://rituk3009.github.io/R4MarineScience/W2_FinalEx.html
 
-- `data/` - raw, unedited source files (read-only)
-- `code/` - R scripts, run in order
-- `outputs/` - cleaned data tables and figures
-- `docs/` - Quarto (.qmd) documents and related files
+## Contents
+
+- `W2_FinalEx.qmd`: Estuary fish survey data rescue. Cleans four messy datasets (catch log, site metadata, sensor data, species dictionary), joins them, adds zero catches and plots fish abundance along the salinity gradient for the Ross River estuary, Townsville.
+- `W2_FinalEx.html`: rendered report
+
+Author: Ritu Krishna Raju
 
